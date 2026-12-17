@@ -40,7 +40,13 @@ class CandidateProfile(BaseModel):
 class LLMAssessment(BaseModel):
     """What the LLM thinks of the match, with reasons a recruiter can check."""
 
-    score: int = Field(ge=0, le=100, description="adéquation globale du profil au poste")
+    score: int = Field(
+        ge=0,
+        le=100,
+        description=(
+            "adéquation globale au poste, sur 100 (pas sur 10) : 0 = aucun rapport, 50 = partiel, 80 et plus = très bon"
+        ),
+    )
     strengths: list[str] = Field(description="2 à 4 points forts pour ce poste")
     gaps: list[str] = Field(description="0 à 4 manques par rapport au poste")
     summary: str = Field(description="synthèse en 2 phrases pour le recruteur")

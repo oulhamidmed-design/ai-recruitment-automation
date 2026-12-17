@@ -74,7 +74,19 @@ score = 0,5 × couverture des compétences requises      (règles, reproductible
 
 **Pourquoi un score hybride ?** Un score donné uniquement par le LLM est difficile à expliquer et peut varier d'un appel à l'autre. La partie « règles » est reproductible et vérifiable (« 6 compétences requises sur 7 ») ; le LLM apporte ce que les règles ne voient pas (compétence proche, niveau des projets), avec des justifications écrites.
 
-**Correspondance des compétences** : normalisation (casse, accents), synonymes (`GCP` = `Google Cloud`, `k8s` = `Kubernetes`, `Postgres` = `PostgreSQL`) et recherche sur des limites de mots (`R` ne correspond pas à `REST`).
+**Correspondance des compétences** : normalisation (casse, accents), synonymes (`GCP` = `Google Cloud`, `k8s` = `Kubernetes`, `Postgres` = `PostgreSQL`), outil qui prouve la compétence générale (`MySQL` → `SQL`, `PyTorch` → `Deep learning`) et recherche sur des limites de mots (`R` ne correspond pas à `REST`). Les compétences de l'offre sont cherchées **dans le texte du CV** en plus de la liste extraite par le LLM, et les années d'expérience sont **calculées à partir des dates** des expériences : ces deux valeurs ne dépendent donc pas des variations du modèle.
+
+### Résultats mesurés (Llama 3.2 3B via Ollama, CPU 8 cœurs, sans GPU)
+
+Parcours complet n8n → API → Llama → PostgreSQL → e-mails (Mailpit), sur l'offre « Alternant(e) AI Engineer » :
+
+| CV fictif | Profil | Compétences | Expérience | LLM | **Score** | Proposition | Durée |
+|---|---|---|---|---|---|---|---|
+| `camille_martin.pdf` | alternante data / IA | 7/7 | 1,0 | 70 | **91** | `interview` | 57 s |
+| `yanis_benali.docx` | développeur web | 4/7 (Python, Git, SQL via MySQL, LLM via OpenAI) | 1,0 | 60 | **67** | `review` | 46 s |
+| `lea_dupont.txt` | assistante commerciale | 0/7 | 1,0 | 24 | **27** | `reject` | 39 s |
+
+**Ce que le test avec le vrai modèle a changé.** La première version, validée seulement avec un faux LLM, échouait sur 2 CV sur 3 : le modèle 3B produisait un JSON imbriqué invalide (épuisement des 2 essais de correction, puis délai n8n dépassé). Corrections : **sortie structurée native** (le schéma JSON est envoyé à Ollama, qui contraint la génération : JSON toujours valide, 40 à 60 s au lieu d'échecs à 300 s) ; le modèle laissait la liste de compétences vide et notait sur 10 au lieu de 100 : recherche des compétences dans le texte, échelle précisée dans le prompt ; le nombre d'années variait d'un essai à l'autre (0 ou 3 pour le même CV) : calcul à partir des dates.
 
 ## IA responsable et RGPD
 
@@ -85,7 +97,7 @@ score = 0,5 × couverture des compétences requises      (règles, reproductible
 
 ## Sorties structurées avec PydanticAI
 
-Le LLM ne renvoie pas du texte libre : il doit remplir un modèle Pydantic (`CandidateProfile`, `LLMAssessment`). PydanticAI valide la réponse (types, bornes du score 0-100…) et, si un champ est invalide, renvoie l'erreur au modèle pour qu'il corrige (2 essais). Le reste du code manipule donc des objets typés, pas du JSON fragile.
+Le LLM ne renvoie pas du texte libre : il doit remplir un modèle Pydantic (`CandidateProfile`, `LLMAssessment`). PydanticAI valide la réponse (types, bornes du score 0-100…) et, si un champ est invalide, renvoie l'erreur au modèle pour qu'il corrige (2 essais). Avec Ollama, le mode `NativeOutput` envoie en plus le schéma JSON au serveur, qui **contraint la génération** token par token : un petit modèle ne peut plus produire de JSON mal formé. Le reste du code manipule donc des objets typés, pas du JSON fragile.
 
 ## API
 
@@ -100,12 +112,13 @@ Le LLM ne renvoie pas du texte libre : il doit remplir un modèle Pydantic (`Can
 
 ## Tests et CI
 
-* `pytest` : 18 tests — extraction PDF/DOCX/TXT, normalisation et score, règles d'e-mail (jamais de refus automatique, échappement HTML), anonymisation du prompt (vérifiée avec un faux modèle PydanticAI), API de bout en bout avec un faux LLM.
+* `pytest` : 22 tests — extraction PDF/DOCX/TXT, normalisation et score, règles d'e-mail (jamais de refus automatique, échappement HTML), anonymisation du prompt (vérifiée avec un faux modèle PydanticAI), API de bout en bout avec un faux LLM.
 * CI GitHub Actions : lint, tests sur SQLite **et sur un vrai PostgreSQL**, import et publication du workflow dans n8n 3.6.6, build de l'image Docker.
 
 ## Limites et pistes
 
 * Les CV scannés (images) ne sont pas lus : il faudrait un OCR.
-* Le modèle 3B se trompe parfois dans le calcul des années d'expérience : un modèle plus grand ou un calcul par règles à partir des dates extraites serait plus fiable.
+* La synthèse écrite par le modèle 3B contient parfois une erreur (il a attribué à la candidate commerciale « une bonne maîtrise des langages de programmation ») : la décision reste juste car elle repose surtout sur les règles, mais un modèle plus grand (8B, ou une API) donnerait des synthèses plus fiables. Le recruteur relit toujours.
+* Le calcul des années à partir des dates compte en années entières et additionne les périodes qui se chevauchent.
 * Le seuil de décision devrait être calibré sur des recrutements passés (précision des invitations).
 * Prochaine étape : déclencheur e-mail (IMAP) dans n8n pour les candidatures reçues par mail, et tableau de bord recruteur.

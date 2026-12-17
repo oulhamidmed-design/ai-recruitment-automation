@@ -9,6 +9,7 @@ the LLM adds what rules miss (a related skill, the level of the projects), with 
 
 import re
 import unicodedata
+from datetime import date
 
 from app.config import Settings
 from app.schemas import CandidateProfile, Decision, Job, LLMAssessment, ScoreResult
@@ -54,6 +55,51 @@ def match_skills(candidate: list[str], required: list[str]) -> tuple[list[str], 
     return matched, missing
 
 
+# A more specific skill proves the general one ("MySQL" on a CV proves "SQL").
+IMPLIED_BY = {
+    "sql": ["mysql", "postgresql", "postgres", "sqlite", "sql server", "oracle", "mariadb"],
+    "llm": ["gpt", "openai", "llama", "mistral", "claude", "gemini"],
+    "machine learning": ["scikit-learn", "sklearn", "xgboost"],
+    "deep learning": ["pytorch", "tensorflow", "keras"],
+}
+
+
+def skills_in_text(text: str, vocabulary: list[str]) -> list[str]:
+    """Skills of the job that are written in the CV text, under any known spelling.
+
+    A small local model often leaves the skills list empty or partial; reading the raw text is
+    reproducible and lets the recruiter check each match ("Docker" is on the CV)."""
+    plain = " " + normalize(text) + " "
+    found = []
+    for skill in vocabulary:
+        n = normalize(skill)
+        variants = {n} | {alias for alias, target in SYNONYMS.items() if target == n} | set(IMPLIED_BY.get(n, []))
+        if any(re.search(rf"(^|[^a-z0-9+#]){re.escape(v)}($|[^a-z0-9+#])", plain) for v in variants):
+            found.append(skill)
+    return found
+
+
+def merge_skills(llm_skills: list[str], text_skills: list[str]) -> list[str]:
+    seen = {normalize(s) for s in llm_skills}
+    return llm_skills + [s for s in text_skills if normalize(s) not in seen]
+
+
+def years_from_dates(profile: CandidateProfile, today: date | None = None) -> float:
+    """Years of experience counted from the dates of each experience ("2022" to "2025",
+    "septembre 2024" to "présent"). The LLM's own count varies from one run to another
+    (0 or 3 years for the same CV with Llama 3.2 3B), the dates on the CV do not."""
+    today = today or date.today()
+    total = 0.0
+    for exp in profile.experiences:
+        start = re.search(r"(19|20)\d{2}", exp.start or "")
+        if not start:
+            continue
+        end = re.search(r"(19|20)\d{2}", exp.end or "")
+        end_year = int(end.group()) if end else today.year  # no end date: still in this job
+        total += max(0, end_year - int(start.group()))
+    return min(total, 50.0)
+
+
 def experience_fit(years: float, min_years: float) -> float:
     if min_years <= 0:
         return 1.0
@@ -74,7 +120,7 @@ def score_candidate(profile: CandidateProfile, job: Job, assessment: LLMAssessme
     nice, _ = match_skills(profile.skills, job.nice_to_have)
     if job.nice_to_have:  # nice-to-have skills can make up for up to 10 points of required coverage
         skills = min(1.0, skills + 0.1 * len(nice) / len(job.nice_to_have))
-    experience = experience_fit(profile.years_of_experience, job.min_years)
+    experience = experience_fit(max(profile.years_of_experience, years_from_dates(profile)), job.min_years)
     total = (
         settings.weight_skills * skills * 100
         + settings.weight_experience * experience * 100

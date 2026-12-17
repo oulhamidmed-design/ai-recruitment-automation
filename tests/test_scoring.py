@@ -1,5 +1,5 @@
 from app.schemas import CandidateProfile, LLMAssessment
-from app.scoring import decide, match_skills, normalize, score_candidate
+from app.scoring import decide, match_skills, merge_skills, normalize, score_candidate, skills_in_text, years_from_dates
 
 
 def assessment(score: int) -> LLMAssessment:
@@ -44,3 +44,33 @@ def test_decision_thresholds(settings):
     assert decide(69, settings) == "review"
     assert decide(50, settings) == "review"
     assert decide(49, settings) == "reject"
+
+
+def test_skills_are_found_in_the_cv_text_under_any_spelling():
+    text = "Projets : API avec FastAPI, déploiement K8S, CI avec GitHub Actions. Notions de R."
+    vocab = ["FastAPI", "Kubernetes", "CI/CD", "Docker", "R", "Rest API"]
+    assert skills_in_text(text, vocab) == ["FastAPI", "Kubernetes", "CI/CD", "R"]
+
+
+def test_text_skills_complete_the_llm_list_without_duplicates():
+    assert merge_skills(["Python", "fastapi"], ["FastAPI", "Docker"]) == ["Python", "fastapi", "Docker"]
+
+
+def test_a_specific_tool_proves_the_general_skill():
+    assert skills_in_text("Bases de données : MySQL, PostgreSQL", ["SQL", "Python"]) == ["SQL"]
+
+
+def test_years_are_counted_from_the_cv_dates_when_the_llm_misses_them():
+    from datetime import date
+
+    from app.schemas import Experience
+
+    profile = CandidateProfile(
+        full_name="X",
+        years_of_experience=0,
+        experiences=[
+            Experience(title="Développeur web", start="2022", end="2025"),
+            Experience(title="Alternance", start="septembre 2025", end="présent"),
+        ],
+    )
+    assert years_from_dates(profile, today=date(2026, 12, 17)) == 4

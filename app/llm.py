@@ -5,7 +5,7 @@ OpenAI or Anthropic. The output types are Pydantic models: PydanticAI validates 
 LLM's answer and retries with the validation error when a field is wrong.
 """
 
-from pydantic_ai import Agent
+from pydantic_ai import Agent, NativeOutput
 from pydantic_ai.models import Model
 
 from app.config import Settings
@@ -22,7 +22,9 @@ ASSESS_INSTRUCTIONS = (
     "Tu es recruteur technique. Tu évalues l'adéquation d'un profil à une offre, uniquement sur les "
     "compétences, l'expérience et la formation. Ignore le nom, l'âge, le genre, l'origine, la photo "
     "et l'adresse : ces critères sont discriminatoires et interdits. Sois factuel et cite des éléments "
-    "du profil. Réponds en français."
+    "du profil. Réponds en français. "
+    "Le score est un entier sur 100 (et non sur 10) : moins de 30 si le profil n'a presque aucune "
+    "compétence requise, 30 à 60 s'il en a une partie, plus de 70 s'il a l'essentiel."
 )
 
 
@@ -38,9 +40,15 @@ def build_model(settings: Settings) -> Model | str:
 
 
 class LLMService:
-    def __init__(self, model: Model | str):
-        self.extractor = Agent(model, output_type=CandidateProfile, instructions=EXTRACT_INSTRUCTIONS, retries=2)
-        self.assessor = Agent(model, output_type=LLMAssessment, instructions=ASSESS_INSTRUCTIONS, retries=2)
+    def __init__(self, model: Model | str, native_output: bool = False):
+        # native_output: the JSON schema is sent to the model server, which constrains decoding
+        # (Ollama does). With Llama 3.2 3B the default tool-call output gave invalid nested JSON
+        # 2 times out of 3; constrained decoding always returns valid JSON, and faster.
+        def wrap(schema):
+            return NativeOutput(schema) if native_output else schema
+
+        self.extractor = Agent(model, output_type=wrap(CandidateProfile), instructions=EXTRACT_INSTRUCTIONS, retries=2)
+        self.assessor = Agent(model, output_type=wrap(LLMAssessment), instructions=ASSESS_INSTRUCTIONS, retries=2)
 
     async def extract_profile(self, cv_text: str) -> CandidateProfile:
         result = await self.extractor.run(f"CV :\n\n{cv_text[:12000]}")

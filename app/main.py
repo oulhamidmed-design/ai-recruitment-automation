@@ -22,7 +22,7 @@ from app.emails import candidate_email, recruiter_email
 from app.extraction import UnsupportedFile, extract_text
 from app.llm import LLMService, build_model
 from app.schemas import CandidateProfile, Email, Job, ProcessResult, ScoreResult
-from app.scoring import score_candidate
+from app.scoring import merge_skills, score_candidate, skills_in_text
 
 
 class ScoreRequest(BaseModel):
@@ -57,7 +57,7 @@ def create_app(settings: Settings | None = None, llm: LLMService | None = None) 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.sessions = make_session_factory(settings.database_url)
-        app.state.llm = llm or LLMService(build_model(settings))
+        app.state.llm = llm or LLMService(build_model(settings), native_output=settings.llm_provider == "ollama")
         yield
 
     app = FastAPI(title="AI Recruitment Automation", version="1.0.0", lifespan=lifespan)
@@ -119,7 +119,10 @@ def create_app(settings: Settings | None = None, llm: LLMService | None = None) 
     ) -> ProcessResult:
         job = get_job(session, job_id)
         llm: LLMService = request.app.state.llm
-        profile = await llm.extract_profile(await read_cv(file))
+        cv_text = await read_cv(file)
+        profile = await llm.extract_profile(cv_text)
+        found = skills_in_text(cv_text, job.required_skills + job.nice_to_have)
+        profile = profile.model_copy(update={"skills": merge_skills(profile.skills, found)})
         result = score_candidate(profile, job, await llm.assess(profile, job), settings)
         row = ApplicationRow(
             job_id=job_id,
