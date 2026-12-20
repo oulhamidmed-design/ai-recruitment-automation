@@ -1,0 +1,220 @@
+{
+  "id": "recruitFlow00001",
+  "name": "Recrutement IA — de la candidature à la réponse",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Réception candidature",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "6f1d6c55-2f8a-4b8e-9a43-0c2b2f0a7d11",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "candidature",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "a1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Analyse IA du CV + score",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/applications/process",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "cv"
+            },
+            {
+              "name": "job_id",
+              "value": "={{ $json.body.job_id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 600000
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Le candidat a un e-mail ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.email.to }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1b2c3d4-0004-4000-8000-000000000004",
+      "name": "E-mail au candidat",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        780,
+        200
+      ],
+      "parameters": {
+        "fromEmail": "recrutement@nordline.example",
+        "toEmail": "={{ $json.email.to }}",
+        "subject": "={{ $json.email.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.email.html }}",
+        "options": {}
+      },
+      "credentials": {
+        "smtp": {
+          "id": "mailpitSmtp00001",
+          "name": "Mailpit SMTP"
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "name": "E-mail au recruteur",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1040,
+        300
+      ],
+      "parameters": {
+        "fromEmail": "n8n@nordline.example",
+        "toEmail": "={{ $('Analyse IA du CV + score').item.json.recruiter_email.to }}",
+        "subject": "={{ $('Analyse IA du CV + score').item.json.recruiter_email.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $('Analyse IA du CV + score').item.json.recruiter_email.html }}",
+        "options": {}
+      },
+      "credentials": {
+        "smtp": {
+          "id": "mailpitSmtp00001",
+          "name": "Mailpit SMTP"
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0006-4000-8000-000000000006",
+      "name": "Réponse",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1300,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { application_id: $('Analyse IA du CV + score').item.json.application_id, score: $('Analyse IA du CV + score').item.json.result.score, decision: $('Analyse IA du CV + score').item.json.result.decision } }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Réception candidature": {
+      "main": [
+        [
+          {
+            "node": "Analyse IA du CV + score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyse IA du CV + score": {
+      "main": [
+        [
+          {
+            "node": "Le candidat a un e-mail ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Le candidat a un e-mail ?": {
+      "main": [
+        [
+          {
+            "node": "E-mail au candidat",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "E-mail au recruteur",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E-mail au candidat": {
+      "main": [
+        [
+          {
+            "node": "E-mail au recruteur",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E-mail au recruteur": {
+      "main": [
+        [
+          {
+            "node": "Réponse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
